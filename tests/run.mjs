@@ -1,0 +1,146 @@
+#!/usr/bin/env node
+// End-to-end tests: a fixture product repo + a KB built with the CLI. A valid KB must pass `check --full`;
+// each mutation must fail with the expected rule id. Run: node tests/run.mjs
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+
+const CLI = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../scripts/shenas.mjs');
+const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'shenas-test-'));
+const SRC = path.join(tmp, 'acme-source');
+let pass = 0; let fail = 0;
+const ok = (name, cond, extra = '') => { if (cond) { pass++; console.log(`  ok   ${name}`); } else { fail++; console.log(`  FAIL ${name}${extra ? `\n${extra}` : ''}`); } };
+
+const sh = (cwd, ...args) => execFileSync(args[0], args.slice(1), { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+const shenas = (kb, ...args) => spawnSync('node', [CLI, ...args, '--kb', kb], { encoding: 'utf8', env: { ...process.env, SHENAS_SOURCE: SRC } });
+const write = (f, text) => { fs.mkdirSync(path.dirname(f), { recursive: true }); fs.writeFileSync(f, text); };
+const today = new Date().toISOString().slice(0, 10);
+
+// ---------------------------------------------------------------- fixture source repo
+fs.mkdirSync(SRC);
+sh(SRC, 'git', 'init', '-q', '-b', 'main');
+sh(SRC, 'git', 'config', 'user.email', 't@example.com');
+sh(SRC, 'git', 'config', 'user.name', 'test');
+write(path.join(SRC, 'apps/web/billing/checkout.tsx'), 'export const MAX_ITEMS = 5; // label: «پرداخت»\n');
+write(path.join(SRC, 'apps/server/billing/pay.ts'), 'export function pay() { return "zarinpal"; }\n');
+write(path.join(SRC, 'apps/web/chat/chat.tsx'), 'export const MODELS = ["a", "b"];\n');
+sh(SRC, 'git', 'add', '-A');
+sh(SRC, 'git', 'commit', '-q', '-m', 'first');
+const C1 = sh(SRC, 'git', 'rev-parse', 'HEAD').trim();
+const c1 = C1.slice(0, 7);
+
+// ---------------------------------------------------------------- build a valid KB with the CLI
+const KB = path.join(tmp, 'acme-knowledge');
+console.log('init');
+let r = shenas(KB, 'init', KB, '--name', 'Acme', '--source', SRC, '--lang', 'fa', '--include', 'apps/**');
+ok('init succeeds', r.status === 0, r.stderr + r.stdout);
+r = shenas(KB, 'check');
+ok('fresh KB fails (no changelog entry, empty audiences are fine but H01)', r.status === 1 && /H01/.test(r.stdout), r.stdout);
+
+const body = 'این صفحه توضیح می‌دهد که پرداخت چطور کار می‌کند و چه محدودیت‌هایی دارد. کاربر از صفحهٔ «پرداخت» سبد را می‌بیند و پرداخت را کامل می‌کند. حداکثر ۵ قلم در هر سبد مجاز است و سرور پرداخت را به درگاه می‌فرستد.';
+const page = (title, sources, extra = '', more = {}) => `---\ntitle: ${title}\ndescription: توضیح کوتاه ${title}.\n${more.type ? `type: ${more.type}\n` : ''}order: ${more.order ?? 10}\nsources:\n${sources.map((s) => `  - ${s}`).join('\n')}\nsynced_commit: ${more.commit ?? c1}\nupdated: ${more.updated ?? today}\n---\n\n${body}\n\n${extra}`;
+const REF = '## فایل‌های مرجع\n\n- `apps/server/billing/pay.ts`\n';
+write(path.join(KB, 'internal/billing/_meta.json'), JSON.stringify({ title: 'پرداخت', order: 10, description: 'خرید و پرداخت.' }));
+write(path.join(KB, 'internal/billing/payment.md'), page('پرداخت', ['apps/web/billing/**', 'apps/server/billing/pay.ts'], `## جریان کار\n\n\`\`\`flow\ntitle: پرداخت\na: شروع {start}\nb: پایان {good}\na -> b\n\`\`\`\n\nبرای کاربران: [راهنما](../../public/billing/pay.md).\n\n${REF}`));
+write(path.join(KB, 'internal/chat/_meta.json'), JSON.stringify({ title: 'چت', order: 20, description: 'گفتگو با مدل‌ها.' }));
+write(path.join(KB, 'internal/chat/chat.md'), page('چت', ['apps/web/chat/*.tsx'], `![نمای چت](../../assets/chat.png)\n\n${REF}`));
+write(path.join(KB, 'assets/chat.png'), 'PNG');
+write(path.join(KB, 'public/billing/_meta.json'), JSON.stringify({ title: 'پرداخت', order: 10, description: 'راهنمای پرداخت.' }));
+write(path.join(KB, 'public/billing/pay.md'), page('چطور پرداخت کنم', ['apps/web/billing/**'], '## گام‌ها\n\n1. روی «پرداخت» بزنید.\n'));
+fs.appendFileSync(path.join(KB, 'changelog.md'), `\n## نگارش اول\n<!-- shenas:sync date=${today} from=none to=${c1} -->\n\n- نگارش اول از [پرداخت](internal/billing/payment.md).\n`);
+r = shenas(KB, 'index'); ok('index succeeds', r.status === 0, r.stderr);
+r = shenas(KB, 'check');
+ok('valid KB passes the standard check', r.status === 0, r.stdout);
+r = shenas(KB, 'check', '--full');
+ok('valid KB fails --full until fact-checked (V01)', r.status === 1 && /V01/.test(r.stdout), r.stdout);
+
+// fact-check cycle
+console.log('factcheck');
+r = shenas(KB, 'factcheck', 'new', '--per-page', '1');
+ok('factcheck new', r.status === 0, r.stderr);
+const runRel = r.stdout.match(/(\.shenas\/factcheck\/\S+\.json)/)[1];
+const run = JSON.parse(fs.readFileSync(path.join(KB, runRel), 'utf8'));
+ok('one claim per page', run.claims.length === 3, JSON.stringify(run.claims.map((c) => c.page)));
+r = shenas(KB, 'factcheck', 'close', runRel);
+ok('close refuses pending claims', r.status === 1 && /no verdict/.test(r.stdout), r.stdout);
+const results = run.claims.map((c) => ({ id: c.id, verdict: 'ok', evidence: 'apps/web/billing/checkout.tsx:1' }));
+const resFile = path.join(tmp, 'results.json');
+fs.writeFileSync(resFile, JSON.stringify([...results.slice(0, -1), { id: results.at(-1).id, verdict: 'ok', evidence: 'apps/nope.ts' }]));
+shenas(KB, 'factcheck', 'merge', runRel, resFile);
+r = shenas(KB, 'factcheck', 'close', runRel);
+ok('close refuses evidence that is not a source file', r.status === 1 && /not a file in the source/.test(r.stdout), r.stdout);
+fs.writeFileSync(resFile, JSON.stringify([{ id: results.at(-1).id, verdict: 'wrong', evidence: 'apps/web/chat/chat.tsx', note: 'three models' }]));
+shenas(KB, 'factcheck', 'merge', runRel, resFile);
+r = shenas(KB, 'factcheck', 'close', runRel);
+ok('close refuses a wrong claim', r.status === 1 && /is wrong/.test(r.stdout), r.stdout);
+fs.writeFileSync(resFile, JSON.stringify([{ id: results.at(-1).id, verdict: 'fixed', evidence: 'apps/web/chat/chat.tsx:1', note: 'corrected' }]));
+shenas(KB, 'factcheck', 'merge', runRel, resFile);
+r = shenas(KB, 'factcheck', 'close', runRel);
+ok('close succeeds when every claim is decided with evidence', r.status === 0, r.stdout + r.stderr);
+sh(KB, 'git', 'add', '-A');
+r = shenas(KB, 'check', '--full');
+ok('valid, fact-checked KB passes --full', r.status === 0, r.stdout);
+
+// ---------------------------------------------------------------- mutations
+console.log('mutations (each must fail with its rule)');
+const mutate = (name, rule, fn, args = ['check'], opts = {}) => {
+  const dir = path.join(tmp, 'm-' + name.replace(/\W+/g, '-'));
+  fs.cpSync(KB, dir, { recursive: true });
+  fn(dir);
+  if (opts.reindex) shenas(dir, 'index');
+  const res = shenas(dir, ...args);
+  const rules = new Set([...res.stdout.matchAll(/ERROR (\w\d\d)/g)].map((m) => m[1]));
+  const allowed = new Set([rule, ...(opts.allow || [])]);
+  const hit = rules.has(rule) && [...rules].every((x) => allowed.has(x));
+  ok(`${name} → ${rule}${hit ? '' : ` (got ${[...rules].join(', ') || 'none'})`}`, res.status === 1 && hit, res.stdout.split('\n').filter((l) => /ERROR/.test(l)).join('\n') || res.stdout);
+};
+const edit = (f, fn) => fs.writeFileSync(f, fn(fs.readFileSync(f, 'utf8')));
+const P = (d) => path.join(d, 'internal/billing/payment.md');
+
+mutate('hand-edited index.md', 'G01', (d) => edit(path.join(d, 'index.md'), (t) => t + '\nmy note\n'));
+mutate('forgot shenas index after adding a page', 'G01', (d) => write(path.join(d, 'internal/billing/refund.md'), page('بازگشت وجه', ['apps/server/billing/pay.ts'], REF)));
+mutate('missing description', 'F02', (d) => edit(P(d), (t) => t.replace(/^description:.*\n/m, '')), ['check'], { reindex: true });
+mutate('no sources', 'F04', (d) => edit(P(d), (t) => t.replace(/sources:\n(  - .*\n)+/, '')), ['check'], { reindex: true });
+mutate('updated in the future', 'F05', (d) => edit(P(d), (t) => t.replace(/^updated:.*$/m, 'updated: 2999-01-01')), ['check'], { reindex: true });
+mutate('H1 inside a page', 'C02', (d) => edit(P(d), (t) => t + '\n# عنوان دوم\n'), ['check'], { reindex: true });
+mutate('missing required heading', 'C03', (d) => edit(P(d), (t) => t.replace('## فایل‌های مرجع', '## منابع')), ['check'], { reindex: true });
+mutate('broken link', 'C05', (d) => edit(P(d), (t) => t + '\n[x](../nope/page.md)\n'), ['check'], { reindex: true });
+mutate('public page links to internal', 'C06', (d) => edit(path.join(d, 'public/billing/pay.md'), (t) => t + '\n[x](../../internal/billing/payment.md)\n'), ['check'], { reindex: true });
+mutate('image without alt text', 'C07', (d) => edit(path.join(d, 'internal/chat/chat.md'), (t) => t.replace('![نمای چت]', '![]')), ['check'], { reindex: true });
+mutate('broken diagram', 'C08', (d) => edit(P(d), (t) => t.replace('a -> b', 'a -> zz')), ['check'], { reindex: true });
+mutate('public page shows an endpoint', 'C09', (d) => edit(path.join(d, 'public/billing/pay.md'), (t) => t + '\nسرور `POST /api/pay` را صدا می‌زند.\n'), ['check'], { reindex: true });
+mutate('public page shows a source path', 'C09', (d) => edit(path.join(d, 'public/billing/pay.md'), (t) => t + '\nفایل `apps/web/billing/checkout.tsx`.\n'), ['check'], { reindex: true });
+mutate('secret in a page', 'C10', (d) => edit(P(d), (t) => t + '\nکلید: sk-abcdefghijklmnopqrstuvwxyz123456\n'), ['check'], { reindex: true });
+mutate('section without _meta.json', 'S06', (d) => fs.rmSync(path.join(d, 'internal/chat/_meta.json')), ['check'], { reindex: true });
+mutate('CamelCase file name', 'S05', (d) => fs.renameSync(path.join(d, 'internal/chat/chat.md'), path.join(d, 'internal/chat/Chat.md')), ['check'], { reindex: true });
+mutate('unknown file at the root', 'S03', (d) => write(path.join(d, 'notes.txt'), 'x'));
+mutate('changelog entry without sync line', 'H02', (d) => edit(path.join(d, 'changelog.md'), (t) => t.replace(/<!-- shenas:sync.*-->\n/, '')), ['check'], { reindex: true });
+mutate('state moved but no changelog entry', 'H04', (d) => {
+  write(path.join(SRC, 'README'), 'x'); sh(SRC, 'git', 'add', '-A'); sh(SRC, 'git', 'commit', '-q', '-m', 'readme');
+  const s = JSON.parse(fs.readFileSync(path.join(d, '.shenas/state.json'), 'utf8'));
+  s.last_synced_commit = sh(SRC, 'git', 'rev-parse', 'HEAD').trim();
+  fs.writeFileSync(path.join(d, '.shenas/state.json'), JSON.stringify(s));
+}, ['check'], { reindex: true });
+mutate('source glob matches nothing', 'R03', (d) => edit(P(d), (t) => t.replace('apps/server/billing/pay.ts', 'apps/server/billing/gone.ts')), ['check'], { reindex: true });
+mutate('stale page after the code changed', 'R04', (d) => {
+  write(path.join(SRC, 'apps/server/billing/pay.ts'), 'export function pay() { return "bazaar"; }\n');
+  sh(SRC, 'git', 'add', '-A'); sh(SRC, 'git', 'commit', '-q', '-m', 'switch gateway');
+  const head = sh(SRC, 'git', 'rev-parse', 'HEAD').trim();
+  fs.writeFileSync(path.join(d, '.shenas/state.json'), JSON.stringify({ last_synced_commit: head, last_synced_at: today }));
+  edit(path.join(d, 'changelog.md'), (t) => t.replace(/(---\n)(\n## )/, `$1\n## همگام‌سازی\n<!-- shenas:sync date=${today} from=${c1} to=${head.slice(0, 7)} -->\n\n- درگاه عوض شد.\n$2`));
+}, ['check'], { reindex: true });
+mutate('fact-checked page edited afterwards', 'V01', (d) => edit(P(d), (t) => t + '\nجملهٔ تازه.\n'), ['check', '--full'], { reindex: true });
+mutate('sealed fact-check run tampered with', 'V02', (d) => edit(path.join(d, runRel), (t) => t.replace('"verdict": "fixed"', '"verdict": "ok"')), ['check', '--full'], { allow: ['V01'] }); // a broken run covers nothing
+mutate('clone can push', 'R05', () => { sh(SRC, 'git', 'remote', 'add', 'origin', 'https://github.com/acme/app.git'); });
+sh(SRC, 'git', 'remote', 'remove', 'origin');
+
+// sync status sees the gateway change
+console.log('sync');
+r = spawnSync('node', [CLI, 'sync', 'status', '--no-fetch', '--to', 'HEAD', '--kb', KB], { encoding: 'utf8', env: { ...process.env, SHENAS_SOURCE: SRC } });
+ok('sync status lists the affected billing pages', r.status === 0 && /internal\/billing\/payment\.md/.test(r.stdout) && !/internal\/chat\/chat\.md/.test(r.stdout.split('## Unclaimed')[0]), r.stdout + r.stderr);
+
+console.log(`\n${pass} passed, ${fail} failed`);
+fs.rmSync(tmp, { recursive: true, force: true });
+process.exit(fail ? 1 : 0);

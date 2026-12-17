@@ -1,0 +1,20 @@
+{
+  "shenas": 1,
+  "name": "Acme",
+  "description": "What this knowledge base covers, in one or two sentences.",
+  "language": "fa",
+  "direction": "rtl",
+  "audiences": { "internal": true, "public": true },
+  "source": { "repo": "acme/app", "branch": "main", "path": "/path/to/acme-source-readonly" },
+  "scope": {
+    "include": ["apps/web/**", "apps/server/**", "packages/**"],
+    "exclude": ["**/node_modules/**", "**/*.test.*", "**/*.spec.*", "**/__tests__/**", "**/*.lock", "**/generated/**", "**/migrations/**"]
+  },
+  "rules": {
+    "required_headings": { "internal": ["فایل‌های مرجع"], "public": [] },
+    "public_allow": [],
+    "min_body_chars": 200,
+    "max_description_chars": 300,
+    "index_max_chars": 150000
+  }
+}
