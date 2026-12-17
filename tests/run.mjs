@@ -70,7 +70,7 @@ const resFile = path.join(tmp, 'results.json');
 fs.writeFileSync(resFile, JSON.stringify([...results.slice(0, -1), { id: results.at(-1).id, verdict: 'ok', evidence: 'apps/nope.ts' }]));
 shenas(KB, 'factcheck', 'merge', runRel, resFile);
 r = shenas(KB, 'factcheck', 'close', runRel);
-ok('close refuses evidence that is not a source file', r.status === 1 && /not a file in the source/.test(r.stdout), r.stdout);
+ok('close refuses evidence that is not a source file', r.status === 1 && /matches no file in the source/.test(r.stdout), r.stdout);
 fs.writeFileSync(resFile, JSON.stringify([{ id: results.at(-1).id, verdict: 'wrong', evidence: 'apps/web/chat/chat.tsx', note: 'three models' }]));
 shenas(KB, 'factcheck', 'merge', runRel, resFile);
 r = shenas(KB, 'factcheck', 'close', runRel);

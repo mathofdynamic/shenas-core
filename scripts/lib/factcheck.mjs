@@ -3,7 +3,7 @@
 // `check --full` requires every page's current text to be covered by a closed, intact run.
 import fs from 'node:fs';
 import path from 'node:path';
-import { proseLines, sha, short, today, readJson, writeJson, sourceInfo, resolveCommit, treeFiles } from './kb.mjs';
+import { proseLines, sha, short, today, readJson, writeJson, sourceInfo, resolveCommit, treeFiles, globToRegExp } from './kb.mjs';
 
 export const VERDICTS = ['ok', 'fixed', 'wrong', 'unverifiable'];
 const DIR = '.shenas/factcheck';
@@ -105,8 +105,11 @@ export function review(kb, data, { forClose = false, sourceOverride } = {}) {
       const ev = String(c.evidence || '').split(';').map((s) => s.trim()).filter(Boolean);
       if (!ev.length) problems.push(`claim ${c.id}: "${v}" needs evidence (path in the source repo)`);
       if (files) for (const e of ev) {
-        const p = e.replace(/:\d+(?:-\d+)?$/, '');
-        if (!files.has(p)) problems.push(`claim ${c.id}: evidence "${e}" is not a file in the source at ${short(data.commit)}`);
+        // "path[:lines] [(comment)]": a file, a folder or a glob that matches something at the commit
+        const p = e.split(/\s/)[0].replace(/:[\d,-]+$/, '').replace(/\/$/, '');
+        const rx = /[*?{]/.test(p) ? globToRegExp(p) : null;
+        const found = files.has(p) || [...files].some((f) => f.startsWith(p + '/') || (rx && rx.test(f)));
+        if (!found) problems.push(`claim ${c.id}: evidence "${e}" matches no file in the source at ${short(data.commit)}`);
       }
     }
     if (!pageSet.has(c.page)) problems.push(`claim ${c.id}: page ${c.page} no longer exists`);

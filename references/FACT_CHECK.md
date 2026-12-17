@@ -35,8 +35,8 @@ shenas index && shenas check --full
 | `wrong` | The page is wrong and not yet corrected. Blocks `close`. | `note` (the correct fact) |
 | `unverifiable` | The fact lives outside the code (runtime config, database, admin panel, external service) or the claim is not a factual statement. | `note` (why) |
 
-`evidence` is one or more repo-relative paths, optionally with a line or range, separated by `; `:
-`apps/server/src/services/pricing.ts:120-134; packages/config/src/plans.ts`.
+`evidence` is one or more repo-relative files (or folders/globs), optionally with lines (`:12`, `:12-30,44`) and a short comment in parentheses, separated by `; `. Each must match something in the source at the run's commit:
+`apps/server/src/services/pricing.ts:120-134,140; packages/config/src/plans.ts`.
 
 A claim whose page describes a runtime-configured value **by mechanism** («مقدار در زمان اجرا تنظیم می‌شود») is `ok`
 when the mechanism is right. A page that invents a runtime value is `wrong`.
