@@ -22,7 +22,7 @@ The rules are in `references/STANDARD.md`. The tool `scripts/shenas.mjs` (plain 
 | `references/FACT_CHECK.md` | Verifying pages against the code; verifier agent brief. |
 | `references/DIAGRAMS.md` | Writing `flow`, `sequence`, `bars`, `chart`, `stats` blocks. |
 | `templates/` | Starting points for pages, a changelog entry and `shenas.json`. |
-| `scripts/shenas.mjs` | `init`, `index`, `check`, `sync`, `factcheck`. Run `node scripts/shenas.mjs help`. |
+| `scripts/shenas.mjs` | `init`, `index`, `check`, `sync`, `factcheck`, `export`. Run `node scripts/shenas.mjs help`. |
 
 ## Commands
 
@@ -33,6 +33,7 @@ node $S index                      # regenerate index.md files, whats-new.md, .s
 node $S check [--full] [--json]    # exit 0 = conforms. --full = also source, fact-check and git rules
 node $S sync status|pull|coverage|mark
 node $S factcheck new|split|merge|status|close
+node $S export [--out kb.zip]       # clean zip to upload to a Shenas platform
 ```
 
 ## Non-negotiable rules

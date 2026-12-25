@@ -141,6 +141,21 @@ console.log('sync');
 r = spawnSync('node', [CLI, 'sync', 'status', '--no-fetch', '--to', 'HEAD', '--kb', KB], { encoding: 'utf8', env: { ...process.env, SHENAS_SOURCE: SRC } });
 ok('sync status lists the affected billing pages', r.status === 0 && /internal\/billing\/payment\.md/.test(r.stdout) && !/internal\/chat\/chat\.md/.test(r.stdout.split('## Unclaimed')[0]), r.stdout + r.stderr);
 
+// export: a clean, stable zip that says which pages the gateway change left behind
+console.log('export');
+const Z = path.join(tmp, 'out.zip'), exp = (f) => spawnSync('node', [CLI, 'export', '--kb', KB, '--out', f], { encoding: 'utf8', env: { ...process.env, SHENAS_SOURCE: SRC } });
+r = exp(Z);
+ok('export writes a zip', r.status === 0 && fs.existsSync(Z), r.stdout + r.stderr);
+const { inflateRawSync } = await import('node:zlib');
+const unzip = (b) => { const out = new Map(); for (let i = 0; b.readUInt32LE(i) === 0x04034b50;) { const z = b.readUInt32LE(i + 18), n = b.readUInt16LE(i + 26), x = b.readUInt16LE(i + 28), name = b.toString('utf8', i + 30, i + 30 + n), at = i + 30 + n + x; out.set(name, inflateRawSync(b.subarray(at, at + z)).toString('utf8')); i = at + z; } return out; };
+const zipped = unzip(fs.readFileSync(Z)), all = [...zipped.values()].join('\n');
+ok('export leaves out git and local paths', ![...zipped.keys()].some((k) => k.startsWith('.git')) && !all.includes(SRC) && !all.includes(KB));
+ok('export removes sources from public pages only', [...zipped].filter(([k]) => k.startsWith('public/') && k.endsWith('.md')).every(([, t]) => !/^sources:/m.test(t)) && /^sources:/m.test(zipped.get('internal/billing/payment.md')));
+ok('export lists pages behind the code', JSON.parse(zipped.get('.shenas/export.json')).affected.includes('internal/billing/payment.md'), zipped.get('.shenas/export.json'));
+exp(path.join(tmp, 'out2.zip'));
+ok('the same content gives the same zip', fs.readFileSync(Z).equals(fs.readFileSync(path.join(tmp, 'out2.zip'))));
+ok('export refuses to write inside the knowledge base', exp(path.join(KB, 'x.zip')).status !== 0);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);

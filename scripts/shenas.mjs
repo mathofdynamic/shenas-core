@@ -10,6 +10,7 @@ import {
 } from './lib/kb.mjs';
 import { generateAll } from './lib/gen.mjs';
 import { runChecks } from './lib/check.mjs';
+import { exportBundle } from './lib/export.mjs';
 import { newRun, review, closeRun, runs, coverage, mergeResults } from './lib/factcheck.mjs';
 
 const HELP = `shenas: company knowledge base from a codebase
@@ -20,6 +21,8 @@ const HELP = `shenas: company knowledge base from a codebase
   shenas check   [--kb <dir>] [--full] [--strict] [--json] [--source <clone>]
                  exit 0 = passes the standard. --full also requires source checks, fact-check
                  coverage of every page and a git repository: use it before calling a KB done.
+  shenas export  [--out <file.zip>] [--no-source] [--force]
+                 a clean zip for a Shenas platform: no git history, no local paths, no source paths in public pages
   shenas sync status [--no-fetch] [--to <ref>] [--out <file>]   what changed in the code, which pages it affects
   shenas sync pull                            fast-forward the read-only source clone
   shenas sync coverage [--limit N]            in-scope source files no page claims
@@ -149,6 +152,23 @@ function check() {
     console.log(`${errors.length} errors, ${warns.length} warnings → ${errors.length ? 'FAIL' : 'PASS'}`);
   }
   process.exit(errors.length ? 1 : 0);
+}
+
+// ---------------------------------------------------------------- export
+function exportCmd() {
+  const kb = kbOrDie();
+  const res = runChecks(kb, { full: false, source: typeof flag('source') === 'string' ? flag('source') : undefined });
+  const errors = res.issues.filter((i) => i.level === 'error');
+  if (errors.length && !flag('force')) {
+    for (const i of errors.slice(0, 20)) console.error(`  ${i.rule} ${i.file}: ${i.msg}`);
+    die(`export stopped: ${errors.length} errors in "shenas check". Fix them, or use --force to export anyway.`, 1);
+  }
+  const src = flag('no-source') ? { available: false } : sourceInfo(kb, typeof flag('source') === 'string' ? flag('source') : undefined);
+  const out = path.resolve(typeof flag('out') === 'string' ? flag('out') : `${path.basename(kb.root)}-${short(kb.state?.last_synced_commit) || today()}.zip`);
+  if (out.startsWith(kb.root + path.sep)) die('write the zip outside the knowledge base (--out)');
+  const r = exportBundle(kb, src, out);
+  console.log(`wrote ${out}\n  ${r.files} files, ${Math.round(r.bytes / 1024)} KB, commit ${short(kb.state?.last_synced_commit)}`);
+  console.log(r.behind === null ? '  freshness: not checked (no source clone)' : `  freshness: ${r.behind} new commits, ${r.affected} pages behind the code`);
 }
 
 // ---------------------------------------------------------------- sync
@@ -321,7 +341,7 @@ function factcheck() {
 }
 
 const cmd = pos[0] || 'help';
-const table = { init, index, check, sync, factcheck };
+const table = { init, index, check, export: exportCmd, sync, factcheck };
 if (cmd === 'help' || flag('help')) console.log(HELP);
 else if (table[cmd]) {
   try { table[cmd](); } catch (e) { die(`shenas ${cmd}: ${e.message}`); }
