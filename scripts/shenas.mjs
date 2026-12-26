@@ -11,6 +11,7 @@ import {
 import { generateAll } from './lib/gen.mjs';
 import { runChecks } from './lib/check.mjs';
 import { findStores, isDismissed, questions, valuesOf } from './lib/live.mjs';
+import { exportBundle } from './lib/export.mjs';
 import { newRun, review, closeRun, runs, coverage, mergeResults } from './lib/factcheck.mjs';
 
 const HELP = `shenas: company knowledge base from a codebase
@@ -23,6 +24,8 @@ const HELP = `shenas: company knowledge base from a codebase
                  coverage of every page and a git repository: use it before calling a KB done.
   shenas live    [--kb <dir>]                 values set outside the code that the company must confirm
   shenas live scan                            settings tables and switches in the source, and which live.json misses
+  shenas export  [--out <file.zip>] [--no-source] [--force]
+                 a clean zip for a Shenas platform: no git history, no local paths, no source paths in public pages
   shenas sync status [--no-fetch] [--to <ref>] [--out <file>]   what changed in the code, which pages it affects
   shenas sync pull                            fast-forward the read-only source clone
   shenas sync coverage [--limit N]            in-scope source files no page claims
@@ -172,6 +175,23 @@ function live() {
   const { unknown, old } = questions(kb, today());
   console.log(`live.json: ${kb.live?.values.length ?? 0} values, ${unknown.length} not confirmed, ${old.length} confirmed too long ago`);
   for (const v of [...unknown, ...old]) console.log(`\n- ${v.title} (${v.id})\n  set in: ${v.set_in}\n  ${v.live ? `last confirmed: ${v.live} on ${v.checked}, by ${v.origin}` : `code default: ${v.default ?? 'none'}`}\n  pages: ${[].concat(v.pages || []).join(', ')}`);
+}
+
+// ---------------------------------------------------------------- export
+function exportCmd() {
+  const kb = kbOrDie();
+  const res = runChecks(kb, { full: false, source: typeof flag('source') === 'string' ? flag('source') : undefined });
+  const errors = res.issues.filter((i) => i.level === 'error');
+  if (errors.length && !flag('force')) {
+    for (const i of errors.slice(0, 20)) console.error(`  ${i.rule} ${i.file}: ${i.msg}`);
+    die(`export stopped: ${errors.length} errors in "shenas check". Fix them, or use --force to export anyway.`, 1);
+  }
+  const src = flag('no-source') ? { available: false } : sourceInfo(kb, typeof flag('source') === 'string' ? flag('source') : undefined);
+  const out = path.resolve(typeof flag('out') === 'string' ? flag('out') : `${path.basename(kb.root)}-${short(kb.state?.last_synced_commit) || today()}.zip`);
+  if (out.startsWith(kb.root + path.sep)) die('write the zip outside the knowledge base (--out)');
+  const r = exportBundle(kb, src, out);
+  console.log(`wrote ${out}\n  ${r.files} files, ${Math.round(r.bytes / 1024)} KB, commit ${short(kb.state?.last_synced_commit)}`);
+  console.log(r.behind === null ? '  freshness: not checked (no source clone)' : `  freshness: ${r.behind} new commits, ${r.affected} pages behind the code`);
 }
 
 // ---------------------------------------------------------------- sync
@@ -344,7 +364,7 @@ function factcheck() {
 }
 
 const cmd = pos[0] || 'help';
-const table = { init, index, check, live, sync, factcheck };
+const table = { init, index, check, live, export: exportCmd, sync, factcheck };
 if (cmd === 'help' || flag('help')) console.log(HELP);
 else if (table[cmd]) {
   try { table[cmd](); } catch (e) { die(`shenas ${cmd}: ${e.message}`); }

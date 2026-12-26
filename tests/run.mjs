@@ -150,6 +150,7 @@ const known = accept('a known value shown on its page passes, in any digits', (d
 ok('the map lists the current value', /۶٬۴۹۰٬۰۰۰ تومان/.test(fs.readFileSync(path.join(known, 'index.md'), 'utf8')));
 const unknown = accept('an unconfirmed value passes with a warning when the page says so', (d) => { setLive(d, value({ live: null })); say(d, 'مقدار فعلی تأیید نشده است.'); }, /warn\s+L03/);
 r = shenas(unknown, 'live'); ok('shenas live asks the company about it', r.status === 0 && /1 not confirmed/.test(r.stdout) && /پنل ادمین/.test(r.stdout), r.stdout + r.stderr);
+r = shenas(unknown, 'export', '--out', path.join(tmp, 'live.zip')); ok('the zip for the platform carries live.json', r.status === 0 && fs.readFileSync(path.join(tmp, 'live.zip')).includes('live.json'), r.stdout + r.stderr);
 accept('an old confirmation warns', (d) => { setLive(d, value({ checked: '2020-01-01' })); say(d, '۶٬۴۹۰٬۰۰۰'); }, /L04/);
 accept('a page that quotes a code default without live.json warns', (d) => say(d, 'پیش‌فرض کد ۳۴۰ تومان است.'), /L06/);
 mutate('live value without an origin', 'L01', (d) => { setLive(d, value({ origin: '' })); say(d, '۶٬۴۹۰٬۰۰۰'); }, ['check'], { reindex: true });
@@ -187,6 +188,21 @@ accept('an old figure on another page warns, in other digits too', (d) => { setL
 console.log('sync');
 r = spawnSync('node', [CLI, 'sync', 'status', '--no-fetch', '--to', 'HEAD', '--kb', KB], { encoding: 'utf8', env: { ...process.env, SHENAS_SOURCE: SRC } });
 ok('sync status lists the affected billing pages', r.status === 0 && /internal\/billing\/payment\.md/.test(r.stdout) && !/internal\/chat\/chat\.md/.test(r.stdout.split('## Unclaimed')[0]), r.stdout + r.stderr);
+
+// export: a clean, stable zip that says which pages the gateway change left behind
+console.log('export');
+const Z = path.join(tmp, 'out.zip'), exp = (f) => spawnSync('node', [CLI, 'export', '--kb', KB, '--out', f], { encoding: 'utf8', env: { ...process.env, SHENAS_SOURCE: SRC } });
+r = exp(Z);
+ok('export writes a zip', r.status === 0 && fs.existsSync(Z), r.stdout + r.stderr);
+const { inflateRawSync } = await import('node:zlib');
+const unzip = (b) => { const out = new Map(); for (let i = 0; b.readUInt32LE(i) === 0x04034b50;) { const z = b.readUInt32LE(i + 18), n = b.readUInt16LE(i + 26), x = b.readUInt16LE(i + 28), name = b.toString('utf8', i + 30, i + 30 + n), at = i + 30 + n + x; out.set(name, inflateRawSync(b.subarray(at, at + z)).toString('utf8')); i = at + z; } return out; };
+const zipped = unzip(fs.readFileSync(Z)), all = [...zipped.values()].join('\n');
+ok('export leaves out git and local paths', ![...zipped.keys()].some((k) => k.startsWith('.git')) && !all.includes(SRC) && !all.includes(KB));
+ok('export removes sources from public pages only', [...zipped].filter(([k]) => k.startsWith('public/') && k.endsWith('.md')).every(([, t]) => !/^sources:/m.test(t)) && /^sources:/m.test(zipped.get('internal/billing/payment.md')));
+ok('export lists pages behind the code', JSON.parse(zipped.get('.shenas/export.json')).affected.includes('internal/billing/payment.md'), zipped.get('.shenas/export.json'));
+exp(path.join(tmp, 'out2.zip'));
+ok('the same content gives the same zip', fs.readFileSync(Z).equals(fs.readFileSync(path.join(tmp, 'out2.zip'))));
+ok('export refuses to write inside the knowledge base', exp(path.join(KB, 'x.zip')).status !== 0);
 
 console.log(`\n${pass} passed, ${fail} failed`);
 fs.rmSync(tmp, { recursive: true, force: true });
