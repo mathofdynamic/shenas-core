@@ -204,6 +204,13 @@ exp(path.join(tmp, 'out2.zip'));
 ok('the same content gives the same zip', fs.readFileSync(Z).equals(fs.readFileSync(path.join(tmp, 'out2.zip'))));
 ok('export refuses to write inside the knowledge base', exp(path.join(KB, 'x.zip')).status !== 0);
 
+// a product whose main branch has another name
+const UP = path.join(tmp, 'other-origin'), CL = path.join(tmp, 'other-source'), KB3 = path.join(tmp, 'other-knowledge');
+fs.mkdirSync(UP); sh(UP, 'git', 'init', '-q', '-b', 'trunk'); write(path.join(UP, 'a.ts'), 'x\n'); sh(UP, 'git', 'add', '-A'); sh(UP, 'git', '-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-q', '-m', 'a');
+sh(tmp, 'git', 'clone', '-q', UP, CL); sh(CL, 'git', 'remote', 'set-url', '--push', 'origin', 'no-push-readonly');
+spawnSync('node', [CLI, 'init', KB3, '--name', 'Other', '--source', CL], { encoding: 'utf8' });
+r = spawnSync('node', [CLI, 'sync', 'status', '--kb', KB3], { encoding: 'utf8' }); ok('a repository on another main branch can sync', r.status === 0, r.stdout + r.stderr);
+
 console.log(`\n${pass} passed, ${fail} failed`);
 fs.rmSync(tmp, { recursive: true, force: true });
 process.exit(fail ? 1 : 0);

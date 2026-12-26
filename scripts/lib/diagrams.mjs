@@ -1,4 +1,4 @@
-// Diagrams for LUMA docs: fenced blocks ```flow, ```sequence and ```bars, rendered to themed HTML at build time.
+// Diagrams: fenced blocks ```flow, ```sequence and ```bars, rendered to themed HTML at build time.
 // No third-party code. Layout happens here; site/assets/app.js only draws the flow connectors (it can measure
 // Persian text, the build cannot). The fenced source stays in the Markdown exports, so agents read it as text.
 // Syntax reference: AUTHORING.md §8.

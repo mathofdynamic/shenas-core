@@ -1,4 +1,4 @@
-// Analytic charts for LUMA docs: fenced blocks ```chart and ```stats, parsed at build time into a figure that
+// Analytic charts: fenced blocks ```chart and ```stats, parsed at build time into a figure that
 // carries its data as JSON plus a real <table> (the table view, the screen-reader text and the no-JS fallback).
 // site/assets/charts.js draws the interactive SVG (it needs the real width). No third-party code.
 // Syntax reference: AUTHORING.md §8.

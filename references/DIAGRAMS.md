@@ -1,6 +1,6 @@
 # Diagrams and charts
 
-Diagrams are fenced text blocks. `shenas check` parses every one (rule C08) with `scripts/lib/diagrams.mjs`, the same parser the LUMA docs site renders them with, so a block that passes here renders there. Without a renderer they stay readable as plain text, which is what AI readers see.
+Diagrams are fenced text blocks. `shenas check` parses every one (rule C08) with `scripts/lib/diagrams.mjs`, the same parser the Shenas platform renders them with, so a block that passes here renders there. Without a renderer they stay readable as plain text, which is what AI readers see.
 
 Examples use Persian labels; write labels in the KB's language. Node ids are always Latin.
 
@@ -31,8 +31,8 @@ the user sees and does: no endpoints, services or code names.
 ```flow
 title: ساخت تصویر از درخواست تا نتیجه
 send: کاربر «ساخت» را می‌زند {start}
-check: موجودی لوم کافی است؟ {decision}
-hold: رزرو لوم
+check: موجودی اعتبار کافی است؟ {decision}
+hold: رزرو اعتبار
 run: اجرای مدل نزد ارائه‌دهنده {ext}
 done: تسویه و نمایش نتیجه {good}
 fail: پیام «موجودی کافی نیست» {bad}
@@ -96,7 +96,7 @@ note: در صفحهٔ واقعی بنویسید عدد از کجای کد آمد
 
 ## `chart`: interactive analytic charts
 
-A renderer (such as the LUMA docs site) draws it as live SVG: animated entrance, hover
+A renderer (such as the Shenas platform) draws it as live SVG: animated entrance, hover
 crosshair and tooltip, a legend that hides/shows series, keyboard arrows, and a «جدول» button that shows the same
 numbers as a table (also what screen readers and no-JS readers get). Categories run right to left.
 
@@ -104,7 +104,7 @@ numbers as a table (also what screen readers and no-JS readers get). Categories 
 ```chart
 type: area
 title: نمونهٔ ساختگی: هزینه بر حسب مدت (عددها واقعی نیستند)
-unit: لوم
+unit: اعتبار
 x: ۵ ثانیه | ۱۰ ثانیه | ۱۵ ثانیه
 مدل الف: 300 | 600 | 900
 مدل ب: 450 | 900 | -
@@ -129,7 +129,7 @@ note: در صفحهٔ واقعی بنویسید عددها از کدام جدو�
 ````
 ```stats
 title: عددهای کلیدی اعتبار (نمونهٔ ساختگی)
-اعتبار هدیه: 500 لوم | یک‌بار، هنگام ساخت حساب {accent}
+اعتبار هدیه: 500 واحد | یک‌بار، هنگام ساخت حساب {accent}
 مهلت سطل بازیافت: 30 روز | سپس حذف دائمی {warn}
 ```
 ````
@@ -145,6 +145,6 @@ title: عددهای کلیدی اعتبار (نمونهٔ ساختگی)
   text or a table on the same page. Never chart runtime/admin/DB values, estimates, or invented sample data.
 - Prices shown as examples on a page («نمونه‌اند، نه فهرست کامل») can be charted with the same caveat in `note:`.
 - One strong chart per idea; a page with a big price table usually deserves one `stats` block plus one or two
-  charts, not a chart per row. User-guide charts use the user's words (لوم, ثانیه, کیفیت), never code names.
+  charts, not a chart per row. User-guide charts use the user's words (اعتبار, ثانیه, کیفیت), never code names.
 
 Every diagram's facts must be in the page text too and traceable to the code, the same as any other claim.

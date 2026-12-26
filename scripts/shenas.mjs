@@ -69,7 +69,9 @@ function init() {
   const sourcePath = flag('source'); if (typeof sourcePath !== 'string') die('--source <path to a local clone> is required');
   const src = { available: true, path: path.resolve(sourcePath) };
   assertReadOnly(src);
-  const branch = typeof flag('branch') === 'string' ? flag('branch') : 'main';
+  // the branch the clone is on, so repositories that use "master" or another name can sync too
+  let on = 'main'; try { on = git(src, ['symbolic-ref', '--short', 'HEAD']).trim() || on; } catch { /* detached: keep main */ }
+  const branch = typeof flag('branch') === 'string' ? flag('branch') : on;
   const head = resolveCommit(src, 'HEAD');
   if (!head) die(`cannot read HEAD of ${src.path}`);
   let repo = flag('repo');
