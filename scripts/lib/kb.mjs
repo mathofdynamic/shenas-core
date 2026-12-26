@@ -4,13 +4,14 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
+import { loadLive } from './live.mjs';
 
 export const SPEC_VERSION = 1;
 export const AUDIENCES = ['internal', 'public'];
 export const PAGE_TYPES = ['feature', 'overview', 'glossary', 'reference'];
 export const GENERATED = ['index.md', 'whats-new.md', '.shenas/manifest.json'];
 export const ROOT_ALLOWED = new Set([
-  'index.md', 'whats-new.md', 'changelog.md', 'shenas.json', 'README.md',
+  'index.md', 'whats-new.md', 'changelog.md', 'shenas.json', 'live.json', 'README.md',
   'internal', 'public', 'assets', '.shenas', '.git', '.gitignore', '.gitattributes',
 ]);
 export const GEN_MARK = '<!-- shenas:generated';
@@ -115,6 +116,7 @@ export function loadKb(root) {
   const kb = { root, config: null, configError: null, state: null, stateError: null, pages: [], dirs: [], assets: [], files: [] };
   try { kb.config = readJson(path.join(root, 'shenas.json')); } catch (e) { kb.configError = e.message; }
   try { kb.state = readJson(path.join(root, '.shenas', 'state.json')); } catch (e) { kb.stateError = e.message; }
+  kb.live = loadLive(root);
   const cfg = kb.config || {};
   kb.lang = cfg.language || 'fa';
 

@@ -8,6 +8,7 @@ import {
 import { generateAll } from './gen.mjs';
 import { checkDiagrams } from './diagrams.mjs';
 import { coverage as factCoverage } from './factcheck.mjs';
+import { checkLive, checkStores } from './live.mjs';
 
 const NAME_RX = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 const ASSET_NAME_RX = /^[a-z0-9]+(?:[-_.][a-z0-9]+)*$/;
@@ -177,6 +178,9 @@ export function runChecks(kb, opts = {}) {
     }
   }
 
+  // ---------------- L: values set outside the code
+  checkLive(kb, E, W, today());
+
   // secrets in every text file
   for (const rel of kb.files) {
     if (!/\.(md|json|txt|ya?ml|csv)$/.test(rel) || rel.startsWith('.shenas/factcheck/')) continue;
@@ -237,6 +241,7 @@ export function runChecks(kb, opts = {}) {
     if (!head) E('R01', '.shenas/state.json', `commit ${kb.state?.last_synced_commit} not found in the source clone (fetch it)`);
     else {
       sourceChecked = true;
+      checkStores(kb, src, head, E, W, opts.full);
       const files = treeFiles(src, head);
       const diffCache = new Map();
       const changedSince = (from) => {

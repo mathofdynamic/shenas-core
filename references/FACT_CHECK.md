@@ -41,6 +41,11 @@ shenas index && shenas check --full
 A claim whose page describes a runtime-configured value **by mechanism** («مقدار در زمان اجرا تنظیم می‌شود») is `ok`
 when the mechanism is right. A page that invents a runtime value is `wrong`.
 
+**A code default shown as today's value is `wrong`, even though the code contains that exact number.** Check whether the
+constant is only a fallback for a stored setting. A current value confirmed in `live.json` is `ok` with evidence
+`live:<id>`. The same goes for a fact that exists only inside a prompt or message text staff can edit (a word count, a
+tone, a rule the AI follows): the code holds the shipped text, not necessarily today's.
+
 ## Verifier agent brief (copy, fill the brackets)
 
 Use the cheapest capable model for this (it is reading, not writing). Give each agent one part file.
@@ -54,6 +59,8 @@ Knowledge base: [KB PATH]. Your claims: [PART FILE] (JSON: {commit, claims: [{id
 For every claim:
 1. Open the page ([KB PATH]/<page>) around <line> to understand the claim in context.
 2. Find the fact in the source: search with grep/ripgrep for UI labels, constants, routes, model names, numbers.
+   If the number is a default for something staff can change (a config table, an admin route), it is not the current
+   value: the page must say so, or show the value from live.json.
 3. Decide a verdict:
    - "ok": the code says exactly this. evidence = "path/in/repo:line" (several separated by "; ").
    - "wrong": the code says something else. note = the correct fact and where it is; evidence = the path.

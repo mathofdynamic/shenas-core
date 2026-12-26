@@ -15,6 +15,7 @@ source, fact-check and git rules and is the definition of "done". A KB that fail
   whats-new.md                  GENERATED from the latest changelog entry
   changelog.md                  written: one entry per sync, newest first
   shenas.json                   settings (§2)
+  live.json                     values the company sets outside the code (§3, optional)
   internal/                     team documentation (optional: audiences.internal)
     _meta.json                  {"title", "order", "description"}
     index.md                    GENERATED section map with every page's headings
@@ -128,7 +129,7 @@ models, UI components, message/label files the page quotes).
 3. Capabilities: what the user can do, quoting real UI labels in «» (or "" in English KBs).
 4. Flow: numbered steps including what happens on the server, with a `flow` or `sequence` diagram.
 5. Rules and limits: validation, quotas, sizes, rate limits, error cases.
-6. Cost / billing, if the product charges for it; runtime-configured values described by mechanism.
+6. Cost / billing, if the product charges for it; runtime-configured values follow `live.json` (below).
 7. Behind the scenes: endpoints, services, data models, queues, external providers, webhooks.
 8. Configuration: env vars and config keys **by name only**.
 9. Notes and known issues: gotchas, TODOs, contradictions between code and the repo's own docs.
@@ -145,9 +146,64 @@ definition, the code name, and a link to the page that explains each. **referenc
 
 - Every factual claim is verifiable in the source at `synced_commit`. Code wins over the repo's own docs; note the
   contradiction in "Notes".
-- Values set at runtime (database, admin panel, env) are described by mechanism, never invented.
+- Values set at runtime (database, admin panel, env) are never invented, and a code default is never given as the
+  current value. They are listed in `live.json` (next section).
 - UI labels are quoted exactly as the product shows them, in the KB's language.
 - Never include secret values, private hosts/IPs, personal data of users or employees.
+
+### Values set outside the code: `live.json`
+
+Prices, trial credit, quotas, on/off switches and texts are often stored in a database that staff edit. The code only
+holds the default used until somebody saves a setting. A page that reports the default is faithful to the code and
+still wrong about the product. So every such value a reader may ask about gets an entry:
+
+```json
+{
+  "values": [
+    {
+      "id": "unit-price",
+      "title": "Price of one credit",
+      "set_in": "Admin → Settings (AppConfig.unitPrice)",
+      "default": "340",
+      "live": "510",
+      "origin": "https://app.example.com/api/plans",
+      "checked": "2026-12-26",
+      "public": true,
+      "pages": ["internal/billing/prices.md"]
+    }
+  ]
+}
+```
+
+- `live` is the current value as text, or `null` when nobody has confirmed it. Accepted origins: the product's own
+  public API or page, a read-only export of the setting, or a named role at the company. The code, its comments and
+  its docs are not accepted: they only know the default.
+- `last_announced` (optional): `{"value": "6 charges, 350 in total", "date": "2026-12-05", "origin": "public changelog"}`. What
+  the company last said in public, when today's value is not confirmed. It proves only what was true on that date, so
+  `live` stays `null` and the page gives it with its date.
+- `not_settings` (next to `values`): `[{"store": "UserSettings", "why": "each user's own preferences"}]`. For places the scan
+  finds that hold no product value. `*` stands for a family, here and in `set_in`: `*_OAUTH_CLIENT_ID`. "No page mentions it" is a reason only after searching the pages for its topic.
+- `pages`: every page that speaks about the value. `public: true` means customers may be told it.
+- **Known:** the page leads with the current value. The default may follow, named as a default.
+- **Not confirmed:** the page opens the topic by saying so, then explains the mechanism. Defaults go under their own
+  heading, in one line or table, and never in a diagram, a page description or a summary.
+
+| Rule | |
+| :--- | :--- |
+| L01 | `live.json` is valid: unique ids, `title`, `set_in`, `pages` that exist; a known value has `origin` and `checked`; a value on a public page is `public: true`. |
+| L02 | Every number of a known value appears on each of its pages. |
+| L03 | (warn) A value nobody confirmed. Its pages must say "not confirmed" / «تأیید نشده» (error if they don't). |
+| L04 | (warn) Confirmed more than `rules.live_max_age_days` (default 30) days ago. |
+| L05 | No `stats`, `chart` or `bars` block on these pages draws code defaults. |
+| L06 | (warn) A page quotes a code default but no value in `live.json` covers it. |
+| L07 | Every settings table and on/off switch found in the source is named in a value's `set_in` or in `not_settings` (warning in a standard check, error with `--full`; needs the source). |
+| L08 | (warn) A sentence gives the default of a listed setting, but the value does not list that page. |
+| L09 | (warn) A page still shows the default figure of a value whose current value is different. |
+| L10 | (warn) An amount or choice kept in the environment (`*_LIMIT`, `*_PERCENT`, `*_MODEL`, …) is neither listed nor dismissed; or pages name a key (`*_API_KEY`, `*_CLIENT_ID`, …) without which a feature is off, and nothing records whether it is on. |
+
+`shenas live scan` finds the places by their shape in the source (Prisma, SQL, Drizzle, Django/SQLAlchemy, Laravel, Rails,
+TypeORM, Mongoose, environment variables). It cannot see a setting kept under an unusual name, in a CMS, or in
+another company's service, so a person still reads the admin panel's routes for those.
 
 ## 4. Generated files
 

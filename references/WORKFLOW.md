@@ -32,6 +32,12 @@ access to production, this rule is the only protection.
 4. **Write internal pages** following STANDARD.md §3. Big codebases: one agent per section in parallel (brief below),
    each owning its section folder in `internal/` and `public/`. Every page: real `sources`, `synced_commit` = the
    documented commit, `updated` = today, required headings, diagrams where they help (DIAGRAMS.md).
+   **Settings outside the code:** run `S live scan` first. It lists the settings tables and switches in the source; each
+   one goes into `live.json` as values or into `not_settings` with a reason (L07). Then read the admin routes and the
+   `DEFAULT_*` constants used as a fallback for anything the scan cannot see. Add the ones a reader may ask about to `live.json`
+   (STANDARD.md §3). Look for the current value in the product's own public API or pages first
+   (its public changelog gives `last_announced`, not `live`); `S live` prints the
+   rest. **Ask the company for those in one batch, before writing the pages that use them.** No answer: `null`.
 5. **Write public pages** from the internal ones: user language, no internals (C09), steps, tips, costs as users
    see them. Skip if the company has no public audience.
 6. **Glossary.** `internal/overview/glossary.md` (`type: glossary`): product terms, code names, links.
@@ -55,6 +61,9 @@ access to production, this rule is the only protection.
 5. Removed features: delete or rewrite the page and fix links (C05 finds them).
 6. Changelog entry at the top: date, `shenas:sync` line (`from` = previous `to`), what changed **in the product**,
    which pages were updated or added.
+   **Settings move without a commit,** so a code diff never shows them. Run `S live scan` (new
+   settings) and `S live`, re-read the public sources of
+   known values, and ask the company about the rest and about anything L04 calls old.
 7. `S sync mark <sha>`, `S index`, `S check` (R04 lists any affected page you forgot).
 8. Fact-check the changed pages: `S factcheck new` (samples only pages whose text is not yet covered), verify,
    fix, close. Then `S index && S check --full` must PASS.
@@ -72,8 +81,9 @@ Knowledge base: [KB PATH]. Your sections: [internal/<a>, internal/<b>] and their
 Relevant commits / files: [LIST].
 
 For every page: frontmatter per STANDARD.md §3 (sources = every file your facts come from, synced_commit = [SHA],
-updated = [TODAY]); internal pages end with "## [REFERENCE FILES HEADING]"; quote UI labels exactly; runtime
-values by mechanism only; a diagram where a process, lifecycle or exchange is explained.
+updated = [TODAY]); internal pages end with "## [REFERENCE FILES HEADING]"; quote UI labels exactly; a value
+stored in a database or admin panel goes in your report with its default and where it is set, and the page says "not
+confirmed" unless live.json has the current value (STANDARD.md §3 "Values set outside the code"); a diagram where a process, lifecycle or exchange is explained.
 Language: [LANGUAGE]; style: [STYLE NOTES].
 
 When done run: node [SKILL DIR]/scripts/shenas.mjs index --kb [KB PATH] && node [SKILL DIR]/scripts/shenas.mjs check --kb [KB PATH]
@@ -86,4 +96,5 @@ Model choice: the cheapest model that writes well for writing, the cheapest capa
 
 - `S check --full` prints PASS (paste the summary lines into your report).
 - The KB is committed; the changelog's latest entry names the synced commit.
+- Every value `S live` still lists is named in the report, with the question for the company.
 - Report honestly what was not documented (out-of-scope areas, `unverifiable` claims, open questions).

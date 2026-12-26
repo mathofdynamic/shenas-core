@@ -22,7 +22,7 @@ The rules are in `references/STANDARD.md`. The tool `scripts/shenas.mjs` (plain 
 | `references/FACT_CHECK.md` | Verifying pages against the code; verifier agent brief. |
 | `references/DIAGRAMS.md` | Writing `flow`, `sequence`, `bars`, `chart`, `stats` blocks. |
 | `templates/` | Starting points for pages, a changelog entry and `shenas.json`. |
-| `scripts/shenas.mjs` | `init`, `index`, `check`, `sync`, `factcheck`. Run `node scripts/shenas.mjs help`. |
+| `scripts/shenas.mjs` | `init`, `index`, `check`, `live`, `sync`, `factcheck`. Run `node scripts/shenas.mjs help`. |
 
 ## Commands
 
@@ -31,6 +31,8 @@ S=<this skill dir>/scripts/shenas.mjs
 node $S init <kb> --name <Product> --source <read-only clone> [--lang fa|en] [--no-public]
 node $S index                      # regenerate index.md files, whats-new.md, .shenas/manifest.json
 node $S check [--full] [--json]    # exit 0 = conforms. --full = also source, fact-check and git rules
+node $S live scan                  # every admin setting and switch in the source; what live.json misses
+node $S live                       # values set outside the code that the company must confirm
 node $S sync status|pull|coverage|mark
 node $S factcheck new|split|merge|status|close
 ```
@@ -41,7 +43,9 @@ node $S factcheck new|split|merge|status|close
    else (`git remote set-url --push origin no-push-readonly`). Never commit, push, open PRs or issues, comment, run
    installs, builds, dev servers or formatters in it. The tool refuses a clone that can push.
 2. **Code is the truth.** Every claim is checkable at `synced_commit`. Runtime values (database, admin panel, env)
-   are described by mechanism, never invented. Code beats the repo's own docs; note contradictions.
+   are never invented, and a code
+   default is never presented as the current value: record them in `live.json` and ask the company for the ones
+   `shenas live` lists. Code beats the repo's own docs; note contradictions.
 3. **Public pages show no internals** and never link into `internal/`.
 4. **No secrets or personal data** anywhere in the KB.
 5. **Generated files are never edited by hand** (`index.md`, `whats-new.md`, `.shenas/manifest.json`); run

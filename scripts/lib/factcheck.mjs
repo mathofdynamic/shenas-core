@@ -3,6 +3,7 @@
 // `check --full` requires every page's current text to be covered by a closed, intact run.
 import fs from 'node:fs';
 import path from 'node:path';
+import { givesDefault, isKnown } from './live.mjs';
 import { proseLines, sha, short, today, readJson, writeJson, sourceInfo, resolveCommit, treeFiles, globToRegExp } from './kb.mjs';
 
 export const VERDICTS = ['ok', 'fixed', 'wrong', 'unverifiable'];
@@ -61,10 +62,10 @@ export function newRun(kb, { perPage = 2, scope = 'uncovered', only = null } = {
   if (only) pages = pages.filter((p) => only.some((o) => p.rel === o || p.rel.startsWith(o.replace(/\/?$/, '/'))));
   const claims = [];
   for (const p of pages) {
-    const pick = candidates(p)
-      .map((c) => ({ ...c, k: sha(`${commit}|${p.rel}|${c.text}`) }))
-      .sort((a, b) => a.k.localeCompare(b.k))
-      .slice(0, perPage)
+    // sentences that give a default are the ones most often true in the code and wrong about the product: always look at some
+    const all = candidates(p).map((c) => ({ ...c, k: sha(`${commit}|${p.rel}|${c.text}`) })).sort((a, b) => a.k.localeCompare(b.k));
+    const first = all.slice(0, perPage);
+    const pick = [...first, ...all.slice(perPage).filter((c) => givesDefault(c.text)).slice(0, 2)]
       .sort((a, b) => a.line - b.line);
     if (!pick.length) { claims.push({ id: `${claims.length + 1}`, page: p.rel, line: null, text: '(no checkable statement found: verify the page as a whole)', verdict: null, evidence: null, note: '' }); continue; }
     for (const c of pick) claims.push({ id: `${claims.length + 1}`, page: p.rel, line: c.line, text: c.text, verdict: null, evidence: null, note: '' });
@@ -105,6 +106,12 @@ export function review(kb, data, { forClose = false, sourceOverride } = {}) {
       const ev = String(c.evidence || '').split(';').map((s) => s.trim()).filter(Boolean);
       if (!ev.length) problems.push(`claim ${c.id}: "${v}" needs evidence (path in the source repo)`);
       if (files) for (const e of ev) {
+        // "live:<id>": a value the company confirmed in live.json, which the code cannot show
+        const fact = e.match(/^live:([a-z0-9-]+)/);
+        if (fact) {
+          if (!(kb.live?.values || []).some((x) => x.id === fact[1] && isKnown(x))) problems.push(`claim ${c.id}: "${fact[0]}" is not a confirmed value in live.json`);
+          continue;
+        }
         // "path[:lines] [(comment)]": a file, a folder or a glob that matches something at the commit
         const p = e.split(/\s/)[0].replace(/:[\d,-]+$/, '').replace(/\/$/, '');
         const rx = /[*?{]/.test(p) ? globToRegExp(p) : null;

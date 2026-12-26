@@ -136,6 +136,53 @@ mutate('sealed fact-check run tampered with', 'V02', (d) => edit(path.join(d, ru
 mutate('clone can push', 'R05', () => { sh(SRC, 'git', 'remote', 'add', 'origin', 'https://github.com/acme/app.git'); });
 sh(SRC, 'git', 'remote', 'remove', 'origin');
 
+// ---------------------------------------------------------------- values set outside the code
+console.log('live values');
+const PAY = 'internal/billing/payment.md';
+const value = (more = {}) => ({ id: 'lum-price', title: 'قیمت هر لوم', set_in: 'پنل ادمین', default: '۳۴۰', live: '۶٬۴۹۰٬۰۰۰ تومان', origin: 'https://example.com/plans', checked: today, pages: [PAY], ...more });
+const setLive = (d, ...values) => write(path.join(d, 'live.json'), JSON.stringify({ values }));
+const say = (d, text) => edit(P(d), (t) => `${t}\n${text}\n`);
+const accept = (name, fn, want) => {
+  const dir = path.join(tmp, 'l-' + name.replace(/\W+/g, '-')); fs.cpSync(KB, dir, { recursive: true }); fn(dir); shenas(dir, 'index');
+  const res = shenas(dir, 'check'); ok(name, res.status === 0 && want.test(res.stdout), res.stdout); return dir;
+};
+const known = accept('a known value shown on its page passes, in any digits', (d) => { setLive(d, value()); say(d, 'قیمت امروز 6,490,000 تومان است.'); }, /PASS/);
+ok('the map lists the current value', /۶٬۴۹۰٬۰۰۰ تومان/.test(fs.readFileSync(path.join(known, 'index.md'), 'utf8')));
+const unknown = accept('an unconfirmed value passes with a warning when the page says so', (d) => { setLive(d, value({ live: null })); say(d, 'مقدار فعلی تأیید نشده است.'); }, /warn\s+L03/);
+r = shenas(unknown, 'live'); ok('shenas live asks the company about it', r.status === 0 && /1 not confirmed/.test(r.stdout) && /پنل ادمین/.test(r.stdout), r.stdout + r.stderr);
+accept('an old confirmation warns', (d) => { setLive(d, value({ checked: '2020-01-01' })); say(d, '۶٬۴۹۰٬۰۰۰'); }, /L04/);
+accept('a page that quotes a code default without live.json warns', (d) => say(d, 'پیش‌فرض کد ۳۴۰ تومان است.'), /L06/);
+mutate('live value without an origin', 'L01', (d) => { setLive(d, value({ origin: '' })); say(d, '۶٬۴۹۰٬۰۰۰'); }, ['check'], { reindex: true });
+mutate('live.json is not valid JSON', 'L01', (d) => write(path.join(d, 'live.json'), '{'), ['check'], { reindex: true });
+mutate('page still shows the default, not the current value', 'L02', (d) => { setLive(d, value()); say(d, 'قیمت ۳۴۰ تومان است.'); }, ['check'], { reindex: true });
+mutate('page hides that the value is unconfirmed', 'L03', (d) => { setLive(d, value({ live: null })); say(d, 'پیش‌فرض کد ۳۴۰ است.'); }, ['check'], { reindex: true });
+mutate('diagram draws code defaults', 'L05', (d) => { setLive(d, value({ live: null })); say(d, 'تأیید نشده.\n\n```stats\ntitle: قیمت (پیش‌فرض کد)\nلوم: 340 تومان\n```'); }, ['check'], { reindex: true });
+
+// settings found in the source: a second product repo with an admin table, a switch and a per-user table
+const SRC2 = path.join(tmp, 'acme-settings');
+fs.cpSync(SRC, SRC2, { recursive: true });
+write(path.join(SRC2, 'apps/server/schema.prisma'), 'model TrialConfig {\n  lum Int\n}\nmodel UserSettings {\n  id Int\n}\nmodel AssistantSystemPrompt {\n  id Int\n}\nmodel Invoice {\n  id Int\n}\n');
+write(path.join(SRC2, 'apps/server/old.sql'), 'CREATE TABLE IF NOT EXISTS price_plans (id int);\n');
+write(path.join(SRC2, 'apps/server/env.ts'), 'export const on = process.env.REFUNDS_ENABLED === "1";\n// SOMETHING_ENABLED is only a word here\nconst off = (n: string) => process.env[n] === "0";\nexport const quiet = off(\'SOUNDS_ENABLED\');\nexport const config = { code: \'CHANNEL_DISABLED\', why: \'FEATURE_NOT_AVAILABLE\' };\nexport const fee = Number(process.env.SHOP_FEE_PERCENT ?? 18);\nexport const pool = process.env.DATABASE_POOL_MAX ?? 10;\nexport const maps = !!process.env.MAPS_API_KEY;\n');
+write(path.join(SRC2, 'apps/server/env.test.ts'), 'process.env.FAKE_ENABLED = "1"; // CREATE TABLE fake_settings (id int)\n');
+sh(SRC2, 'git', 'add', '-A'); sh(SRC2, 'git', 'commit', '-q', '-m', 'settings');
+const at2 = (d) => { const s = JSON.parse(fs.readFileSync(path.join(d, '.shenas/state.json'), 'utf8')); s.last_synced_commit = sh(SRC2, 'git', 'rev-parse', 'HEAD').trim(); fs.writeFileSync(path.join(d, '.shenas/state.json'), JSON.stringify(s)); };
+const on2 = (kb, ...args) => spawnSync('node', [CLI, ...args, '--kb', kb], { encoding: 'utf8', env: { ...process.env, SHENAS_SOURCE: SRC2 } });
+const scanned = path.join(tmp, 's-scan'); fs.cpSync(KB, scanned, { recursive: true }); at2(scanned);
+r = on2(scanned, 'live', 'scan');
+ok('live scan finds tables and switches, not ordinary tables, tests or comments', /8 places.*8 missing/.test(r.stdout) && ['TrialConfig', 'UserSettings', 'price_plans', 'REFUNDS_ENABLED', 'SOUNDS_ENABLED', 'AssistantSystemPrompt', 'SHOP_FEE_PERCENT', 'MAPS_API_KEY'].every((n) => r.stdout.includes(n)) && !/CHANNEL_|FEATURE_|DATABASE_POOL|Invoice|FAKE_|fake_|SOMETHING_/.test(r.stdout), r.stdout + r.stderr);
+r = on2(scanned, 'check', '--full'); ok('an unrecorded setting fails --full (L07)', (r.stdout.match(/ERROR L07/g) || []).length === 6 && /warn\s+L10: "SHOP_FEE_PERCENT"/.test(r.stdout) && !/MAPS_API_KEY/.test(r.stdout), r.stdout);
+r = on2(scanned, 'check'); ok('and only warns in a standard check', !/ERROR L07/.test(r.stdout) && /warn\s+L07/.test(r.stdout), r.stdout);
+write(path.join(scanned, 'live.json'), JSON.stringify({ values: [value({ live: null, set_in: 'پنل (TrialConfig.lum، price_plans، AssistantSystemPrompt، SOUNDS_*)' })], not_settings: [{ store: 'UserSettings', why: 'تنظیم شخصی کاربر' }, { store: 'REFUNDS_ENABLED', why: 'در صفحه‌ها نیست' }] }));
+r = on2(scanned, 'check', '--full'); ok('listed and dismissed settings satisfy L07', !/L07/.test(r.stdout), r.stdout);
+mutate('dismissed without a reason', 'L01', (d) => write(path.join(d, 'live.json'), JSON.stringify({ values: [], not_settings: [{ store: 'UserSettings' }] })), ['check'], { reindex: true });
+accept('a page outside the list that gives the default warns', (d) => { setLive(d, value({ live: null, set_in: 'AppConfig.lumPrice' })); say(d, 'مقدار فعلی تأیید نشده است.'); edit(path.join(d, 'internal/chat/chat.md'), (t) => t + '\nنرخ `lumPrice` (پیش‌فرض ۳۴۰) است.\n'); }, /chat\.md[\s\S]*L08/);
+const said = accept('the last public announcement is kept with its date', (d) => { setLive(d, value({ live: null, last_announced: { value: '۳۵۰ لوم', date: '2026-01-05', origin: 'changelog' } })); say(d, 'تأیید نشده است.'); }, /PASS/);
+ok('and shown in the map as announced, not as current', /تأیید نشده\*\*؛ آخرین اعلام \(2026-01-05\): ۳۵۰ لوم/.test(fs.readFileSync(path.join(said, 'index.md'), 'utf8')));
+mutate('announcement without a date', 'L01', (d) => { setLive(d, value({ live: null, last_announced: { value: 'x', origin: 'y' } })); say(d, 'تأیید نشده است.'); }, ['check'], { reindex: true });
+{ const dir = path.join(tmp, 'l-owner'); fs.cpSync(KB, dir, { recursive: true }); setLive(dir, value({ live: null, set_in: 'AppConfig.lumPrice' })); say(dir, 'تأیید نشده.'); edit(path.join(dir, 'internal/chat/chat.md'), (t) => t + '\nاستخر `DATABASE_POOL_MAX` (پیش‌فرض ۱۰) است و تنظیمات از `AppConfig` می‌آید.\n'); shenas(dir, 'index'); r = shenas(dir, 'check'); ok("another setting's default in the same sentence is no alarm", r.status === 0 && !/L08/.test(r.stdout), r.stdout); }
+accept('an old figure on another page warns, in other digits too', (d) => { setLive(d, value({ default: '۳٬۹۹۰٬۰۰۰ تومان' })); say(d, '۶٬۴۹۰٬۰۰۰ تومان'); edit(path.join(d, 'public/billing/pay.md'), (t) => t + '\nقیمت **3,990,000 تومان** است.\n'); }, /pay\.md[\s\S]*L09/);
+
 // sync status sees the gateway change
 console.log('sync');
 r = spawnSync('node', [CLI, 'sync', 'status', '--no-fetch', '--to', 'HEAD', '--kb', KB], { encoding: 'utf8', env: { ...process.env, SHENAS_SOURCE: SRC } });

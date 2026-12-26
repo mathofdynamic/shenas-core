@@ -10,6 +10,7 @@ import {
 } from './lib/kb.mjs';
 import { generateAll } from './lib/gen.mjs';
 import { runChecks } from './lib/check.mjs';
+import { findStores, isDismissed, questions, valuesOf } from './lib/live.mjs';
 import { newRun, review, closeRun, runs, coverage, mergeResults } from './lib/factcheck.mjs';
 
 const HELP = `shenas: company knowledge base from a codebase
@@ -20,6 +21,8 @@ const HELP = `shenas: company knowledge base from a codebase
   shenas check   [--kb <dir>] [--full] [--strict] [--json] [--source <clone>]
                  exit 0 = passes the standard. --full also requires source checks, fact-check
                  coverage of every page and a git repository: use it before calling a KB done.
+  shenas live    [--kb <dir>]                 values set outside the code that the company must confirm
+  shenas live scan                            settings tables and switches in the source, and which live.json misses
   shenas sync status [--no-fetch] [--to <ref>] [--out <file>]   what changed in the code, which pages it affects
   shenas sync pull                            fast-forward the read-only source clone
   shenas sync coverage [--limit N]            in-scope source files no page claims
@@ -149,6 +152,26 @@ function check() {
     console.log(`${errors.length} errors, ${warns.length} warnings → ${errors.length ? 'FAIL' : 'PASS'}`);
   }
   process.exit(errors.length ? 1 : 0);
+}
+
+// ---------------------------------------------------------------- live
+function live() {
+  const kb = kbOrDie();
+  if (kb.live?.error) die(`live.json: ${kb.live.error}`, 1);
+  if (pos[1] === 'scan') {
+    const src = sourceInfo(kb, typeof flag('source') === 'string' ? flag('source') : undefined);
+    if (!src.available) die(src.reason);
+    assertReadOnly(src);
+    const commit = resolveCommit(src, kb.state?.last_synced_commit);
+    if (!commit) die('last_synced_commit is not in the source clone');
+    const found = findStores(kb, src, commit).map((s) => ({ ...s, state: isDismissed(kb, s.name) ? 'dismissed' : valuesOf(kb, s.name).length ? 'listed' : 'MISSING' }));
+    console.log(`${found.length} places the company can change without a deploy, ${found.filter((s) => s.state === 'MISSING').length} missing from live.json`);
+    for (const s of found.sort((a, b) => Number(b.state === 'MISSING') - Number(a.state === 'MISSING'))) console.log(`\n- ${s.name} (${s.kind}): ${s.state}\n  defined or read in: ${s.file}${s.users.length ? `\n  used in: ${s.users.slice(0, 6).join(', ')}${s.users.length > 6 ? `, and ${s.users.length - 6} more` : ''}` : ''}`);
+    return;
+  }
+  const { unknown, old } = questions(kb, today());
+  console.log(`live.json: ${kb.live?.values.length ?? 0} values, ${unknown.length} not confirmed, ${old.length} confirmed too long ago`);
+  for (const v of [...unknown, ...old]) console.log(`\n- ${v.title} (${v.id})\n  set in: ${v.set_in}\n  ${v.live ? `last confirmed: ${v.live} on ${v.checked}, by ${v.origin}` : `code default: ${v.default ?? 'none'}`}\n  pages: ${[].concat(v.pages || []).join(', ')}`);
 }
 
 // ---------------------------------------------------------------- sync
@@ -321,7 +344,7 @@ function factcheck() {
 }
 
 const cmd = pos[0] || 'help';
-const table = { init, index, check, sync, factcheck };
+const table = { init, index, check, live, sync, factcheck };
 if (cmd === 'help' || flag('help')) console.log(HELP);
 else if (table[cmd]) {
   try { table[cmd](); } catch (e) { die(`shenas ${cmd}: ${e.message}`); }
